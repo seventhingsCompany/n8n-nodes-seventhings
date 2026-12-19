@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-19
+
 ### Added
 
 - Customer API `v0.21728_bddd33e23_20261210` support, aligned with the TypeScript SDK v1.6.0.

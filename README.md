@@ -223,7 +223,7 @@ are immutable, so only retry versions that have not already been published.
 
 ## Version history
 
-### Unreleased (next: 0.6.0)
+### 0.6.0
 
 Support for customer API `v0.21728_bddd33e23_20261210` (TypeScript SDK v1.6.0): Asset Comment and Category resources, tags and notify on tasks and rental cases, `skipped_object_uuids` on rental create, Multi Select/Category field types, person filters and quick search, filtered paged user, file and task lists, and paged asset history. The node and trigger no longer call the deprecated unpaged task, user and object-history endpoints. See the CHANGELOG.
 
