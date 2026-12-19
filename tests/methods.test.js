@@ -43,7 +43,7 @@ test('asset attachment dropdown excludes non-attachment and malformed definition
 });
 
 for (const [method, path, wrapped] of [
-  ['searchAssets', '/objects', true], ['searchTasks', '/task-management/tasks', false],
+  ['searchAssets', '/objects', true],
   ['searchRentalCases', '/rental-management/rental-cases', true], ['searchPersons', '/persons', true],
 ]) {
   test(`${method}: filters labels case-insensitively and drops records without IDs`, async () => {
@@ -55,6 +55,23 @@ for (const [method, path, wrapped] of [
     h.done();
   });
 }
+
+test('searchTasks uses the paged task list and searches titles server-side', async () => {
+  const items = [{ uuid: UUID, title: 'Desk' }, { title: 'No id' }];
+  const h = context({}, [{
+    path: '/customer-api/v1/task-management/task-list',
+    check: (r) => {
+      assert.equal(r.qs['filter[title][like][]'][0], 'Desk');
+      assert.equal(r.qs['sort[created_at]'], 'desc');
+      assert.equal(r.qs.per_page, 100);
+    },
+    response: { items, page: 1, per_page: 100, total: 2 },
+  }]);
+  const result = await node.methods.listSearch.searchTasks.call(h.ctx, 'Desk');
+  assert.deepEqual(result.results, [{ name: `Desk (${UUID})`, value: UUID }]);
+  assert.equal(result.paginationToken, undefined);
+  h.done();
+});
 
 test('field coercion preserves false and zero and ignores blank inputs', () => {
   const defs = [{ field_key: 'active', field_type: { name: 'BOOLEAN' } }, { field_key: 'count', field_type: { name: 'NUMBER' } }];

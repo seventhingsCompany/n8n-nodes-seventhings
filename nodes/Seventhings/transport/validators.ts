@@ -73,6 +73,22 @@ export function locationHeader(headers: unknown): string | undefined {
 	return typeof value === 'string' ? value : undefined;
 }
 
+/**
+ * Read the created UUID from a `Location-UUID` header (comments, rental cases,
+ * case-insensitive). Returns `undefined` when absent or not a UUID.
+ */
+export function locationUuidHeader(headers: unknown): string | undefined {
+	if (!headers || typeof headers !== 'object') {
+		return undefined;
+	}
+	for (const [name, value] of Object.entries(headers as Record<string, unknown>)) {
+		if (name.toLowerCase() === 'location-uuid' && typeof value === 'string' && UUID_RE.test(value.trim())) {
+			return value.trim();
+		}
+	}
+	return undefined;
+}
+
 /** Parse the integer `Location-Id` header returned by Circularity Hub creates. */
 export function idFromLocationIdHeader(headers: unknown): number | null {
 	if (!headers || typeof headers !== 'object') {

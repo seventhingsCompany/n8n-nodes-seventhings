@@ -11,6 +11,7 @@
 
 import type { IDataObject } from 'n8n-workflow';
 
+import { ensureTags } from './tags';
 import { normalizeTimestamps, toIsoDate } from './timestamps';
 
 /**
@@ -29,5 +30,8 @@ export function normalizeRentalCase(item: IDataObject, fallbackUuid?: string): I
 	if ('due_date' in normalized) {
 		normalized.due_date = toIsoDate(normalized.due_date) as IDataObject[string];
 	}
+	ensureTags(normalized);
+	// `notify` is required by v0.21728; older servers omit it.
+	if (typeof normalized.notify !== 'boolean') normalized.notify = false;
 	return normalized;
 }

@@ -6,13 +6,14 @@ const { normalizePerson } = require('../dist/nodes/Seventhings/transport');
 
 // Contracts from SDK v1.4.0 and API v0.19571_89862c247_20260915.
 const P = '/customer-api/v1';
+// Asset history moved to the paged endpoint in API v0.21728 (`/history` is deprecated).
 const historyResources = [
-  ['asset', 'object'],
-  ['room', 'room'],
-  ['location', 'location'],
-  ['person', 'person'],
-  ['task', 'task-management/task'],
-  ['rentalCase', 'rental-management/rental-case'],
+  ['asset', 'object', 'paged-history'],
+  ['room', 'room', 'history'],
+  ['location', 'location', 'history'],
+  ['person', 'person', 'history'],
+  ['task', 'task-management/task', 'history'],
+  ['rentalCase', 'rental-management/rental-case', 'history'],
 ];
 
 for (const barcode of ['INV/100 ?#%', '00100', ' leading and trailing ', 'Ä-椅子']) {
@@ -38,14 +39,15 @@ test('barcode lookup rejects empty input before requesting the API', async () =>
   assert.equal(h.requests.length, 0);
 });
 
-for (const [resource, path] of historyResources) {
+for (const [resource, basePath, suffix] of historyResources) {
+  const path = basePath;
   test(`${resource} history returns unmodified events, newest first, linked to each input`, async () => {
     const event = resource === 'asset'
       ? { type: 'object_merge', user_id: 42, absorbedObjectData: { uuid: OTHER_UUID, custom: 'value' } }
       : { event_name: 'updated', occurred_at: '2026-09-15 12:00:00', details: '{"custom":"value"}', user_uuid: OTHER_UUID };
     const parameters = { resource, operation: 'getHistory', [`${resource}Id`]: { mode: 'id', value: UUID }, limit: 2 };
     const h = context([parameters, parameters], [0, 1].map(() => ({
-      path: `${P}/${path}/${UUID}/history`,
+      path: `${P}/${path}/${UUID}/${suffix}`,
       check: (r) => assert.deepEqual(r.qs, { page: 1, per_page: 2 }),
       response: { items: [event, { ...event, event_name: 'created' }], page: 1, per_page: 2, total: 10 },
     })));
@@ -59,7 +61,7 @@ for (const [resource, path] of historyResources) {
 
   test(`${resource} history handles records without changes`, async () => {
     const h = context({ resource, operation: 'getHistory', [`${resource}Id`]: UUID, returnAll: true }, [{
-      path: `${P}/${path}/${UUID}/history`, response: { items: [], total: 0 },
+      path: `${P}/${path}/${UUID}/${suffix}`, response: { items: [], total: 0 },
     }]);
     assert.deepEqual(await h.execute(), [[]]);
     h.done();
@@ -75,8 +77,8 @@ for (const [resource, path] of historyResources) {
 for (const returnAll of [true, false]) {
   test(`history paginates within the API cap and respects ${returnAll ? 'total' : 'limit'}`, async () => {
     const events = Array.from({ length: 100 }, (_, n) => ({ event_name: `event-${200 - n}` }));
-    const h = context({ resource: 'asset', operation: 'getHistory', assetId: UUID, returnAll, limit: 105 }, [1, 2].map((page) => ({
-      path: `${P}/object/${UUID}/history`,
+    const h = context({ resource: 'task', operation: 'getHistory', taskId: UUID, returnAll, limit: 105 }, [1, 2].map((page) => ({
+      path: `${P}/task-management/task/${UUID}/history`,
       check: (r) => assert.deepEqual(r.qs, { page, per_page: 100 }),
       response: { items: events, page, per_page: 100, total: 200 },
     })));

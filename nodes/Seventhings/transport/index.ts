@@ -9,6 +9,7 @@ export {
 	CREDENTIALS_NAME,
 	seventhingsApiRequest,
 	seventhingsApiRequestAllItems,
+	type PageCollectionOptions,
 	type SeventhingsApiRequestOptions,
 	type SeventhingsRequestContext,
 } from './apiRequest';
@@ -24,6 +25,7 @@ export {
 	validateEmail,
 	uuidFromLocation,
 	locationHeader,
+	locationUuidHeader,
 	idFromLocationIdHeader,
 } from './validators';
 
@@ -33,12 +35,19 @@ export {
 	fieldDefinitionsToResourceMapperFields,
 	mapFieldType,
 	coerceFieldValues,
+	multiSelectValues,
 	attachmentFieldKeys,
 	normalizeAsset,
 	type AssetFieldDefinition,
 } from './assetFields';
 
-export { normalizeTask } from './taskFields';
+export {
+	TASK_LIST_PATH,
+	TASK_SORT_FIELDS,
+	buildTaskListQs,
+	normalizeTask,
+	taskListFilterEntries,
+} from './taskFields';
 
 export { normalizeRentalCase } from './rentalCaseFields';
 
@@ -107,3 +116,11 @@ export {
 	type BuildFieldDefinitionInput,
 	type FieldDefinition,
 } from './fieldDefinitions';
+
+export {
+	TAG_MAX_LENGTH,
+	TAG_MIN_LENGTH,
+	ensureTags,
+	normalizeTags,
+	tagsForUpdate,
+} from './tags';

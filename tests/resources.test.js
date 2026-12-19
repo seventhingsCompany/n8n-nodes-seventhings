@@ -4,12 +4,12 @@ const { context, UUID } = require('./context');
 
 const resources = [
   ['asset', 'assetId', '/object', '/objects'],
-  ['task', 'taskId', '/task-management/task', '/task-management/tasks'],
+  ['task', 'taskId', '/task-management/task', '/task-management/task-list'],
   ['rentalCase', 'rentalCaseId', '/rental-management/rental-case', '/rental-management/rental-cases'],
   ['location', 'locationId', '/location', '/locations'],
   ['room', 'roomId', '/room', '/rooms'],
   ['person', 'personId', '/person', '/persons'],
-  ['user', 'userId', '/user', '/users'],
+  ['user', 'userId', '/user', '/user-list'],
   ['file', 'fileId', '/file', '/files'],
   ['fieldDefinition', 'fieldDefinitionId', '/asset-tracking/asset/field-definition', '/asset-tracking/asset/field-definitions'],
   ['circularityHubItem', 'id', '/circularity-hub/item', '/circularity-hub/items'],
@@ -30,7 +30,7 @@ for (const [resource, parameter, single, list] of resources) {
 
   test(`${resource}: getAll unwraps API lists and handles empty results`, async () => {
     for (const items of [[record], []]) {
-      const response = ['task', 'fieldDefinition'].includes(resource) ? items : { items };
+      const response = resource === 'fieldDefinition' ? items : { items };
       const h = context({ resource, operation: 'getAll', limit: 1 }, [{ path: prefix + list, response }]);
       const [output] = await h.execute();
       assert.equal(output.length, items.length);
@@ -65,6 +65,7 @@ for (const [resource, parameter, single, list] of resources) {
     });
   }
 
+  // Task and file lists are paged at 1000 per page since v0.21728 (see api-v0.21728.test.js).
   if (!['task', 'file', 'fieldDefinition'].includes(resource)) {
     test(`${resource}: Return All follows pages`, async () => {
       const first = Array.from({ length: 100 }, (_, id) => ({ ...record, id }));

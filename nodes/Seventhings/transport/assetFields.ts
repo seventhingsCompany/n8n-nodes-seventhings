@@ -77,6 +77,9 @@ export function mapFieldType(typeName: string | undefined): FieldType {
 		case 'DATE':
 		case 'DATETIME':
 			return 'dateTime';
+		// A multi-select value is a list of its possible values, in selection order.
+		case 'MULTI_SELECT':
+			return 'array';
 		default:
 			return 'string';
 	}
@@ -170,9 +173,34 @@ function coerceValue(typeName: string | undefined, value: unknown): unknown {
 			}
 			return value;
 		}
+		case 'MULTI_SELECT':
+			return multiSelectValues(value);
 		default:
 			return value;
 	}
+}
+
+/**
+ * Normalize a MULTI_SELECT value to a list of strings, keeping the selection
+ * order. Accepts a list, a JSON array string or a comma-separated string.
+ */
+export function multiSelectValues(value: unknown): string[] {
+	if (Array.isArray(value)) {
+		return value.filter((entry) => entry !== undefined && entry !== null && entry !== '').map(String);
+	}
+	if (typeof value === 'string') {
+		const trimmed = value.trim();
+		if (trimmed.startsWith('[')) {
+			try {
+				const parsed: unknown = JSON.parse(trimmed);
+				if (Array.isArray(parsed)) return multiSelectValues(parsed);
+			} catch {
+				// fall through to the comma-separated reading
+			}
+		}
+		return trimmed.split(',').map((part) => part.trim()).filter(Boolean);
+	}
+	return value === undefined || value === null ? [] : [String(value)];
 }
 
 /**

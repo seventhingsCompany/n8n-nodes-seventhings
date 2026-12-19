@@ -148,7 +148,7 @@ const writableFields: INodeProperties[] = [
 		name: 'defaultValue',
 		type: 'json',
 		default: 'null',
-		description: 'JSON value sent as default_value',
+		description: 'JSON value sent as default_value. Use a JSON array of strings for Multi Select fields.',
 		displayOptions: { show: { resource: ['fieldDefinition'], operation: ['create', 'update'] } },
 	},
 	jsonArrayField(

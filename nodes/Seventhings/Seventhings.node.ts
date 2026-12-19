@@ -9,6 +9,10 @@ import type {
 import { NodeApiError, NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 
 import { assetFields, assetOperations } from './descriptions/AssetDescription';
+import { assetCommentFields, assetCommentOperations } from './descriptions/AssetCommentDescription';
+import { categoryFields, categoryOperations } from './descriptions/CategoryDescription';
+import { executeAssetCommentOperation, isAssetCommentOperationSupported } from './actions/assetComment';
+import { executeCategoryOperation, isCategoryOperationSupported } from './actions/category';
 import { catalogItemFields, catalogItemOperations } from './descriptions/CatalogItemDescription';
 import { executeCatalogItemOperation } from './actions/catalogItem';
 import { taskFields } from './descriptions/TaskDescription';
@@ -74,7 +78,9 @@ const resourceProperty: INodeProperties = {
 	noDataExpression: true,
 	options: [
 		{ name: 'Asset', value: 'asset' },
+		{ name: 'Asset Comment', value: 'assetComment' },
 		{ name: 'Catalog Item', value: 'catalogItem' },
+		{ name: 'Category', value: 'category' },
 		{ name: 'Circularity Hub Item', value: 'circularityHubItem' },
 		{ name: 'Circularity Hub Order', value: 'circularityHubOrder' },
 		{ name: 'Field Definition', value: 'fieldDefinition' },
@@ -255,6 +261,8 @@ export class Seventhings implements INodeType {
 		properties: [
 			resourceProperty,
 			assetOperations,
+			assetCommentOperations,
+			categoryOperations,
 			catalogItemOperations,
 			circularityHubItemOperations,
 			circularityHubOrderOperations,
@@ -268,6 +276,8 @@ export class Seventhings implements INodeType {
 			userOperations,
 			reportOperations,
 			...assetFields,
+			...assetCommentFields,
+			...categoryFields,
 			...catalogItemFields,
 			...circularityHubItemFields,
 			...circularityHubOrderFields,
@@ -316,6 +326,16 @@ export class Seventhings implements INodeType {
 				if (resource === 'asset' && isAssetOperationSupported(operation)) {
 					const results = await executeAssetOperation.call(this, operation, i);
 					returnData.push(...results);
+					continue;
+				}
+
+				if (resource === 'assetComment' && isAssetCommentOperationSupported(operation)) {
+					returnData.push(...(await executeAssetCommentOperation.call(this, operation, i)));
+					continue;
+				}
+
+				if (resource === 'category' && isCategoryOperationSupported(operation)) {
+					returnData.push(...(await executeCategoryOperation.call(this, operation, i)));
 					continue;
 				}
 

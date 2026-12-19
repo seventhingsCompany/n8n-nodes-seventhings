@@ -1,10 +1,17 @@
 import type { IDataObject, IExecuteFunctions, INodeExecutionData } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
 
-import { normalizeUser, seventhingsApiRequest, validateUuid } from '../../transport';
+import {
+	encodeSdkListOptions,
+	normalizeUser,
+	readFilterRows,
+	seventhingsApiRequest,
+	validateUuid,
+} from '../../transport';
 
 const USER_PATH = '/customer-api/v1/user';
-const USERS_PATH = '/customer-api/v1/users';
+// Paged user list with filters (`/users` is deprecated since v0.21728).
+const USER_LIST_PATH = '/customer-api/v1/user-list';
 
 type UserHandler = (this: IExecuteFunctions, i: number) => Promise<INodeExecutionData[]>;
 
@@ -31,7 +38,7 @@ async function collectUsers(
 
 	for (;;) {
 		const response = (await seventhingsApiRequest.call(this, {
-			path: USERS_PATH,
+			path: USER_LIST_PATH,
 			qs: { ...qsBase, page, per_page: perPage },
 		})) as IDataObject;
 
@@ -73,7 +80,9 @@ const handlers: Record<string, UserHandler> = {
 		const returnAll = this.getNodeParameter('returnAll', i, false) as boolean;
 		const limit = returnAll ? Number.POSITIVE_INFINITY : (this.getNodeParameter('limit', i, 50) as number);
 		const options = this.getNodeParameter('options', i, {}) as IDataObject;
-		const qs: IDataObject = {};
+		const qs: IDataObject = encodeSdkListOptions({
+			filters: readFilterRows(this.getNodeParameter('filterRows', i, {})),
+		});
 		if (options.sortBy) {
 			qs.sort_by = options.sortBy;
 		}

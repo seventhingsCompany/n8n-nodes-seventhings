@@ -31,7 +31,8 @@
     "test": "npm run build && node --test tests/*.test.js",
     "smoke:read": "npm run build && node tests/live-smoke.js",
     "release": "n8n-node release",
-    "prepublishOnly": "n8n-node prerelease"
+    "prepublishOnly": "n8n-node prerelease",
+    "smoke:write": "npm run build && node tests/live-write.js"
   },
   "files": [
     "dist"

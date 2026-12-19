@@ -1,6 +1,7 @@
 import type { INodeProperties } from 'n8n-workflow';
 
 import { LOWERCASE_SORT_DIRECTION_OPTIONS } from '../transport/sdkListOptions';
+import { filterRowsProperty } from './listOptions';
 
 const UUID_REGEX =
 	'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
@@ -105,7 +106,9 @@ export const userFields: INodeProperties[] = [
 				default: 'id',
 				options: [
 					{ name: 'Email', value: 'email' },
+					{ name: 'First Name', value: 'firstname' },
 					{ name: 'ID', value: 'id' },
+					{ name: 'Last Name', value: 'lastname' },
 				],
 			},
 			{
@@ -117,4 +120,5 @@ export const userFields: INodeProperties[] = [
 			},
 		],
 	},
+	filterRowsProperty('user', 'firstname, lastname, display_name, email'),
 ];

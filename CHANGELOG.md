@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Customer API `v0.21728_bddd33e23_20261210` support, aligned with the TypeScript SDK v1.6.0.
+- **Asset Comment** resource: Create, Get Many, Resolve, Reopen and Delete.
+- **Category** resource: Get Many.
+- Tags on tasks and rental cases (Create, Update, Clear Tags, Get Many filter) and Notify on rental cases. Update omits `tags` to keep stored tags, sends `[]` to clear them and never sends `null`.
+- `skipped_object_uuids` (always an array) in the output of **Rental Case → Create**; `tags` (and `notify` for rentals) default to `[]`/`false` for older records.
+- Filter Rows for **Task**, **User**, **File** and **Person** Get Many, task Sort (lowercase directions), user sorting by first/last name, and **Person → Quick Search**.
+- **Multi Select** field definitions and multi-select values for asset field mapping; `CATEGORY` fields map as text.
+- Opt-in live write check (`npm run smoke:write`), new live smoke checks and `tests/api-v0.21728.test.js`.
+
+### Changed
+
+- **Task → Get Many**, the task trigger events and the task dropdown use the paged `task-list` endpoint (newest first by default); **User → Get Many**, the user dropdown and the credential test use `user-list`; **File → Get Many** and the file dropdown are paged and no longer capped at 20; **Asset → Get History** uses `paged-history` and follows `has_more`. The deprecated `/task-management/tasks`, `/users` and `/object/{uuid}/history` endpoints are no longer called.
+- The task Assignee filter uses the *like* operator because the live API ignores *equals* on assignees. Task Get Many no longer sorts by `updated_at` (unsupported; default is `created_at` descending).
+- Updated Task and Updated Rental Case triggers store content signatures under a new key, so the first poll after upgrading re-seeds instead of re-emitting every record.
+
+### Notes
+
+- Files cannot be deleted through the API; no delete operation was added. An unknown Person filter field yields HTTP 500 and an overlapping rental create HTTP 400; both are surfaced as errors.
+- Next release should be a minor version: **0.6.0**.
+
 ## [0.5.0] - 2026-10-18
 
 ### Added

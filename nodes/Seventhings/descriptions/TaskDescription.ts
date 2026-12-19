@@ -10,6 +10,9 @@
 
 import type { INodeProperties } from 'n8n-workflow';
 
+import { TASK_SORT_FIELDS } from '../transport/taskFields';
+import { filterRowsProperty, lowercaseSortRowsProperty } from './listOptions';
+
 const UUID_REGEX =
 	'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
 
@@ -93,11 +96,29 @@ function taskAdditionalFields(operation: 'create' | 'update'): INodeProperties {
 			default: false,
 			description: 'Whether to notify the assignees about the task',
 		},
+		{
+			displayName: 'Tags',
+			name: 'tags',
+			type: 'string',
+			typeOptions: { multipleValues: true },
+			default: [],
+			description:
+				operation === 'update'
+					? 'Tags (1 to 64 characters each) that replace the stored tags. Leave unset to keep the existing tags.'
+					: 'Tags to put on the task (1 to 64 characters each; duplicates are removed case-insensitively)',
+		},
 	];
 
 	// Update offers every field optionally; the required Create fields are
 	// top-level there, so they are only added to the collection for Update.
 	if (operation === 'update') {
+		options.push({
+			displayName: 'Clear Tags',
+			name: 'clearTags',
+			type: 'boolean',
+			default: false,
+			description: 'Whether to remove all tags from the task. Cannot be combined with Tags.',
+		});
 		options.unshift(
 			{
 				displayName: 'Reminder Mode', name: 'reminderMode', type: 'options', default: 'custom',
@@ -309,6 +330,19 @@ export const taskFields: INodeProperties[] = [
 					{ name: 'Closed', value: 'closed' },
 				],
 			},
+			{
+				displayName: 'Tags',
+				name: 'tags',
+				type: 'string',
+				typeOptions: { multipleValues: true },
+				default: [],
+				description: 'Only tasks carrying at least one of these tags',
+			},
 		],
 	},
+	filterRowsProperty(
+		'task',
+		'uuid, status, deadline, author, assignees, reference_type, title, slug, comment, created_at, tags (tags only supports In). Assignees only matches with Like.',
+	),
+	lowercaseSortRowsProperty('task', TASK_SORT_FIELDS),
 ];

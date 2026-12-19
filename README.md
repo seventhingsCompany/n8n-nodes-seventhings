@@ -26,12 +26,14 @@ This package provides two nodes.
 
 ### seventhings (action node)
 
-Manage assets, tasks, rental cases, locations, rooms, files, persons, users, field definitions and Circularity Hub records, retrieve change history, and generate PDF reports. The node is organized by **resource**, each with its own set of operations.
+Manage assets, asset comments, categories, tasks, rental cases, locations, rooms, files, persons, users, field definitions and Circularity Hub records, retrieve change history, and generate PDF reports. The node is organized by **resource**, each with its own set of operations.
 
 | Resource | Operations |
 |----------|------------|
 | **Asset** | Create, Update, Get, Get by Barcode, Get History, Get Many, Archive, Unarchive, Delete, Move to Location, Move to Room, Attach File, Detach File |
+| **Asset Comment** | Create, Get Many, Resolve, Reopen, Delete |
 | **Catalog Item** | Create, Update, Get, Get Many, Delete |
+| **Category** | Get Many |
 | **Task** | Create, Update, Get, Get History, Get Many, Close, Reopen, Delete |
 | **Rental Case** | Create, Update, Get, Get History, Get Many, Delete |
 | **Location** | Create, Update, Get, Get History, Get Many, Delete |
@@ -62,6 +64,14 @@ Notes:
 - **Circularity Hub** operations cover SDK item/order workflows, category and rest-price suggestions, and adding assets to the hub.
 - **Asset → Get by Barcode** looks up an exact scancode, including archived assets. Supply the raw barcode; the node URL-encodes it automatically and preserves spaces and leading zeros.
 - **Get History** returns one n8n item per recorded change, newest first, with **Return All** and **Limit** controls. Event payloads are preserved, including asset merge data and JSON-encoded `details` snapshots. Records without history produce no items. Rental history requires the tenant's rentals feature and appropriate permissions; API errors are surfaced normally.
+- **Asset Comment** manages the comments on an asset (API v0.21728). **Create** returns `{uuid, asset_uuid, text}`; **Get Many** returns each comment with its author and `resolution` (`null` while open); **Resolve**, **Reopen** and **Delete** take the comment UUID from Get Many.
+- **Category → Get Many** lists the asset categories (`uuid`, `id`, `name`, `position`).
+- **Tags** (1–64 characters each) are available on Task and Rental Case: Create and Update accept **Tags**, Get Many filters by tag. On **Update**, leave Tags unset to keep the stored tags, set Tags to replace them, or enable **Clear Tags** to remove all of them; the node never sends `null`. Rental Case Create/Update also have **Notify**.
+- **Rental Case → Create** adds `skipped_object_uuids` to its output: the referenced assets the API left out because they were not reservable (empty array when none). A reservation that overlaps an existing one is rejected by the API with HTTP 400, which the node surfaces as an error.
+- **Task → Get Many**, **User → Get Many** and **File → Get Many** use the paged list endpoints (the unpaged `tasks`/`users` endpoints are deprecated) and support **Filter Rows**; Task also has **Sort** (the API accepts only lowercase directions; the node handles that) and the Filters collection, User has First/Last Name sorting, File filters on `uuid, name, type, size, created_at` (the API has no file sort). The task **Assignee** filter matches with *like*, because the API ignores *equals* on assignees.
+- **Person → Get Many** adds **Filter Rows** and **Quick Search** (name and e-mail; the server then ignores filters). An unknown filter field makes the API answer with HTTP 500.
+- **Asset → Get History** reads the paged history endpoint (up to 200 entries per page). **Files cannot be deleted** through the API, so there is no File delete operation.
+- **Field Definition** supports the **Multi Select** type (default value: a JSON array of strings); **Category** definitions are read-only. Multi-select values on Asset Create/Update accept a list, a JSON array or comma-separated text. Definitions expose the read-only `is_meta_field`.
 - **Report → Get Many Templates** lists the available PDF templates. **Report → Create** renders one PDF from a selected template and an ordered list of asset UUIDs. The PDF is generated on demand and is not stored by the API.
 
 ### seventhings Trigger (polling)
@@ -73,6 +83,8 @@ Starts a workflow when seventhings records change. The trigger **polls** the API
 - **New Rental Case**, **Updated Rental Case**, **Rental Case Returned**
 
 **Task Due Soon** has a **Days Ahead** input (default 3) controlling how far ahead to look for upcoming deadlines.
+
+Task events use the paged task list and read every page. Updated Task and Updated Rental Case now also react to tag changes; after upgrading, their first automatic poll re-seeds the stored state instead of emitting every record.
 
 Automatic polling seeds its state on the first successful run without replaying existing records. Manual runs return sample records without changing that state. Updated Task and Updated Rental Case compare record contents because those resources do not expose reliable update timestamps. Status events fire when a record enters the selected status; deadline events also detect a changed deadline.
 
@@ -157,6 +169,10 @@ These are not live n8n workflow tests: credential refresh orchestration and end-
 
 `tests/sdk-v1.5.test.js` covers the October API catalog routes, timed rentals, optional task reminders, attachment/reminder preservation, custom thumbnails, FIFO throttling/cancellation, and `Retry-After` parsing. These tests are offline. Live writes and end-to-end n8n credential refresh still need manual verification against an October-capable tenant.
 
+`tests/api-v0.21728.test.js` covers API `v0.21728_bddd33e23_20261210`: categories, object comments, paged history, task list (filters, lowercase sort, `sort` as `[]` or `{}`), tags and update semantics, rental `skipped_object_uuids`/`notify`, user list, paged files, person filters and quick search, multi-select fields, trigger paging and the removal of deprecated endpoints.
+
+`npm run smoke:write` (`tests/live-write.js`) exercises the write operations against a live instance and deletes everything it created. Both live scripts accept `SEVENTHINGS_BASE_URL` (test harness only) to target an instance outside `*.seventhings.com`, such as the SDK conformance instance; the nodes themselves always use `https://<subdomain>.seventhings.com`.
+
 For manual verification, run `npm run dev`, open the local n8n instance, configure a **Seventhings API** credential, and try the barcode/history and PDF workflows above. The new operations require a tenant API exposing the September 2026 endpoints. Verify a generated PDF opens correctly and contains assets in the requested order.
 
 To check the compiled n8n implementation against a live seventhings tenant, set `SEVENTHINGS_SUBDOMAIN`, `SEVENTHINGS_USERNAME`, `SEVENTHINGS_PASSWORD`, and `SEVENTHINGS_CLIENT_ID`, then run `npm run smoke:read`. Alternatively, after building, use `node --env-file=/path/to/.env tests/live-smoke.js` (Node 20.6+). The script also accepts the existing Zapier test-tenant environment variable names. It checks authentication, resource reads, barcode lookup, all six history routes, PDF templates and generation, dropdowns, field mappers, and manual polling using a live HTTP adapter. Generated PDFs are validated in memory; the API does not store them. Checks requiring absent records or templates are reported as skipped. The script does not create or modify tenant records or start an n8n server.
@@ -206,6 +222,10 @@ are immutable, so only retry versions that have not already been published.
 * [Published OpenAPI description](https://api.seventhings.com/customer-api.json)
 
 ## Version history
+
+### Unreleased (next: 0.6.0)
+
+Support for customer API `v0.21728_bddd33e23_20261210` (TypeScript SDK v1.6.0): Asset Comment and Category resources, tags and notify on tasks and rental cases, `skipped_object_uuids` on rental create, Multi Select/Category field types, person filters and quick search, filtered paged user, file and task lists, and paged asset history. The node and trigger no longer call the deprecated unpaged task, user and object-history endpoints. See the CHANGELOG.
 
 ### 0.5.0
 
