@@ -121,6 +121,13 @@ const rentalCaseUpdateFields: INodeProperties = {
 	options: [
 		...timingOptions,
 		{
+			displayName: 'Clear Tags',
+			name: 'clearTags',
+			type: 'boolean',
+			default: false,
+			description: 'Whether to remove all tags from the rental case. Cannot be combined with Tags.',
+		},
+		{
 			displayName: 'Comment',
 			name: 'comment',
 			type: 'string',
@@ -173,6 +180,13 @@ const rentalCaseUpdateFields: INodeProperties = {
 			description: 'Pair with Issue Date Reminder Unit to set a reminder before the issue date',
 		},
 		{
+			displayName: 'Notify',
+			name: 'notify',
+			type: 'boolean',
+			default: false,
+			description: 'Whether to notify the people involved about the change. Leave unset to keep the stored value.',
+		},
+		{
 			displayName: 'Referenced Asset UUID',
 			name: 'referenceAssetUuid',
 			type: 'string',
@@ -203,11 +217,48 @@ const rentalCaseUpdateFields: INodeProperties = {
 			description: 'UUID of the user responsible for the rental case',
 		},
 		{
+			displayName: 'Tags',
+			name: 'tags',
+			type: 'string',
+			typeOptions: { multipleValues: true },
+			default: [],
+			description:
+				'Tags (1 to 64 characters each) that replace the stored tags. Leave unset to keep the existing tags.',
+		},
+		{
 			displayName: 'Title',
 			name: 'title',
 			type: 'string',
 			default: '',
 			description: 'The title of the rental case',
+		},
+	],
+};
+
+/** Optional create inputs introduced with API v0.21728. */
+const rentalCaseCreateAdditionalFields: INodeProperties = {
+	displayName: 'Additional Fields',
+	name: 'additionalFields',
+	type: 'collection',
+	placeholder: 'Add Field',
+	default: {},
+	displayOptions: { show: { resource: ['rentalCase'], operation: ['create'] } },
+	options: [
+		{
+			displayName: 'Notify',
+			name: 'notify',
+			type: 'boolean',
+			default: false,
+			description: 'Whether to notify the people involved about the new rental case',
+		},
+		{
+			displayName: 'Tags',
+			name: 'tags',
+			type: 'string',
+			typeOptions: { multipleValues: true },
+			default: [],
+			description:
+				'Tags to put on the rental case (1 to 64 characters each; duplicates are removed case-insensitively)',
 		},
 	],
 };
@@ -336,6 +387,8 @@ export const rentalCaseFields: INodeProperties[] = [
 		displayOptions: { show: { resource: ['rentalCase'], operation: ['create'] } },
 	},
 
+	rentalCaseCreateAdditionalFields,
+
 	// ---- Update -------------------------------------------------------------
 	rentalCaseLocator(['update']),
 	rentalCaseUpdateFields,
@@ -393,6 +446,14 @@ export const rentalCaseFields: INodeProperties[] = [
 				default: 'requested',
 				description: 'Only rental cases with this status',
 				options: STATUS_OPTIONS,
+			},
+			{
+				displayName: 'Tags',
+				name: 'tags',
+				type: 'string',
+				typeOptions: { multipleValues: true },
+				default: [],
+				description: 'Only rental cases carrying at least one of these tags',
 			},
 		],
 	},

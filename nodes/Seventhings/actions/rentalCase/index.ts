@@ -20,7 +20,7 @@
  *     `{type,uuid}` (no read-vs-write sanitization needed); records have no `id`.
  *
  * Endpoints (all relative to the tenant base URL built in transport):
- *   create   POST   /customer-api/v1/rental-management/rental-case          (Location → GET)
+ *   create   POST   /customer-api/v1/rental-management/rental-case          (Location → GET; 201 body may list skipped_object_uuids)
  *   update   PUT    /customer-api/v1/rental-management/rental-case/{uuid}    (fetch-merge-PUT, then GET)
  *   get      GET    /customer-api/v1/rental-management/rental-case/{uuid}
  *   getAll   GET    /customer-api/v1/rental-management/rental-cases          (filter/sort/paginate)
@@ -36,9 +36,12 @@ import { NodeOperationError } from 'n8n-workflow';
 
 import {
 	locationHeader,
+	locationUuidHeader,
 	normalizeRentalCase,
+	normalizeTags,
 	seventhingsApiRequest,
 	seventhingsApiRequestAllItems,
+	tagsForUpdate,
 	toApiDate,
 	uuidFromLocation,
 	validateUuid,
@@ -78,6 +81,36 @@ interface RentalCaseBody extends IDataObject {
 	comment: string;
 	responsible_user_uuid: string;
 	attachments: string[];
+	/** Create: omitted when empty. Update: omitted keeps stored tags, `[]` clears them, never null. */
+	tags?: string[];
+	notify?: boolean;
+}
+
+/** Run a tag helper and surface its validation message as a node error. */
+function asNodeError<T>(ctx: IExecuteFunctions, i: number, fn: () => T): T {
+	try {
+		return fn();
+	} catch (error) {
+		throw new NodeOperationError(ctx.getNode(), error as Error, { itemIndex: i });
+	}
+}
+
+/**
+ * Read `skipped_object_uuids` from the 201 body: the objects that were not
+ * reservable and therefore left out of the new rental case. Always an array; an
+ * empty or unreadable body means nothing was skipped.
+ */
+export function skippedObjectUuids(body: unknown): string[] {
+	let parsed = body;
+	if (typeof body === 'string' && body.trim() !== '') {
+		try {
+			parsed = JSON.parse(body);
+		} catch {
+			return [];
+		}
+	}
+	const list = (parsed as IDataObject | null | undefined)?.skipped_object_uuids;
+	return Array.isArray(list) ? list.filter((uuid): uuid is string => typeof uuid === 'string') : [];
 }
 
 /** Build a reminder object from a unit + value (the API requires a non-null one). */
@@ -131,6 +164,10 @@ function buildCreateBody(this: IExecuteFunctions, i: number): RentalCaseBody {
 		attachments: [],
 	};
 	applyTiming.call(this, body, this.getNodeParameter('rentalTiming', i, {}) as IDataObject, i);
+	const additional = this.getNodeParameter('additionalFields', i, {}) as IDataObject;
+	const tags = asNodeError(this, i, () => normalizeTags(additional.tags));
+	if (tags.length > 0) body.tags = tags;
+	if (typeof additional.notify === 'boolean') body.notify = additional.notify;
 	validateRenter.call(this, body, i);
 	return body;
 }
@@ -217,6 +254,9 @@ function applyRentalCaseUpdates(base: RentalCaseBody, updates: IDataObject): Ren
 	if (updates.responsibleUserUuid !== undefined && updates.responsibleUserUuid !== '') {
 		body.responsible_user_uuid = updates.responsibleUserUuid as string;
 	}
+	if (typeof updates.notify === 'boolean') {
+		body.notify = updates.notify;
+	}
 	if (updates.renterType !== undefined || updates.renterValue !== undefined) {
 		body.renter = buildRenter(
 			updates.renterType ?? base.renter.type,
@@ -266,6 +306,7 @@ async function createRentalCase(
 
 	const responseBody = (response.body ?? {}) as IDataObject;
 	const uuid =
+		locationUuidHeader(response.headers) ??
 		uuidFromLocation(locationHeader(response.headers)) ??
 		(responseBody.uuid as string | undefined);
 
@@ -277,7 +318,8 @@ async function createRentalCase(
 		);
 	}
 
-	return fetchRentalCase.call(this, uuid);
+	const created = await fetchRentalCase.call(this, uuid);
+	return { ...created, skipped_object_uuids: skippedObjectUuids(responseBody) };
 }
 
 /** Build the Get Many query string from the Filters collection. */
@@ -294,6 +336,8 @@ function buildFiltersQs(filters: IDataObject): IDataObject {
 			qs[param] = value as IDataObject[string];
 		}
 	}
+	const tags = normalizeTags(filters.tags);
+	if (tags.length > 0) qs['filter[tags][in][]'] = tags;
 	return qs;
 }
 
@@ -327,6 +371,11 @@ const handlers: Record<string, RentalCaseHandler> = {
 		const existing = await fetchRentalCase.call(this, uuid);
 		const body = applyRentalCaseUpdates(sanitizeExistingRentalCase(existing), updates);
 		applyTiming.call(this, body, updates, i, existing);
+		// Omit `tags` to keep the stored ones (the sanitized base never carries
+		// them), `[]` clears them; `null` is never sent. Servers that predate tags
+		// reject the key on PUT, so it is only added when the user asks for it.
+		const tags = asNodeError(this, i, () => tagsForUpdate(updates.tags, updates.clearTags));
+		if (tags !== undefined) body.tags = tags;
 		validateRenter.call(this, body, i);
 
 		await seventhingsApiRequest.call(this, {
@@ -355,7 +404,7 @@ const handlers: Record<string, RentalCaseHandler> = {
 			path: RENTAL_CASES_PATH,
 			qs: {
 				'sort[created_at]': 'DESC',
-				...buildFiltersQs(filters),
+				...asNodeError(this, i, () => buildFiltersQs(filters)),
 			},
 		}, limit);
 		const normalized = list.map((rentalCase) => normalizeRentalCase(rentalCase));

@@ -10,8 +10,11 @@ import { NodeConnectionTypes } from 'n8n-workflow';
 import {
 	normalizeAsset,
 	normalizeRentalCase,
+	TASK_LIST_PATH,
+	buildTaskListQs,
 	normalizeTask,
 	seventhingsApiRequest,
+	seventhingsApiRequestAllItems,
 } from '../Seventhings/transport';
 
 /**
@@ -28,7 +31,8 @@ import {
  */
 
 const OBJECTS_PATH = '/customer-api/v1/objects';
-const TASKS_PATH = '/customer-api/v1/task-management/tasks';
+// Paged task list (`/tasks` is deprecated since v0.21728).
+const TASKS_PATH = TASK_LIST_PATH;
 const RENTAL_CASES_PATH = '/customer-api/v1/rental-management/rental-cases';
 
 type Resource = 'asset' | 'task' | 'rentalCase';
@@ -190,41 +194,61 @@ export class SeventhingsTrigger implements INodeType {
 			return null;
 		}
 
-		// Build the query string. Asset/rental-case lists honor `sort[...]`; the
-		// task list ignores it (bare array) and we sort client-side instead.
-		const qs: IDataObject = {};
-		if (config.watermarkField) {
-			qs[`sort[${config.watermarkField}]`] = 'DESC';
-			qs.per_page = SAMPLE_SIZE;
-		}
-		if (config.statusQuery) {
-			qs.status = config.statusQuery;
-		}
-		if (config.resource === 'rentalCase') {
-			qs['sort[created_at]'] = 'DESC';
-			qs.per_page = SAMPLE_SIZE;
-		}
-
 		// Deadline-window events need a date range. `new Date()` is fine here (node
 		// runtime, not a workflow script).
 		const today = new Date();
 		let cutoff = today;
+		let deadlineFrom: string | undefined;
+		let deadlineTo: string | undefined;
 		if (config.deadlineWindow === 'overdue') {
-			qs.deadline_to = toApiDay(today);
+			deadlineTo = toApiDay(today);
 		} else if (config.deadlineWindow === 'dueSoon') {
 			const daysAhead = (this.getNodeParameter('daysAhead', 0) as number) || 3;
 			const future = new Date(today.getTime() + daysAhead * 24 * 60 * 60 * 1000);
 			cutoff = future;
-			qs.deadline_from = toApiDay(today);
-			qs.deadline_to = toApiDay(future);
+			deadlineFrom = toApiDay(today);
+			deadlineTo = toApiDay(future);
 		}
 
-		const response = await seventhingsApiRequest.call(this, { path: config.path, qs });
-
-		// Asset/rental-case lists wrap in `{ items }`; the task list is a bare array.
-		const rawList: IDataObject[] = Array.isArray(response)
-			? (response as IDataObject[])
-			: (((response as IDataObject)?.items as IDataObject[] | undefined) ?? []);
+		const isManual = this.getMode() === 'manual';
+		let rawList: IDataObject[];
+		if (config.resource === 'task') {
+			// Paged task list: filter[...] deepObject, lowercase sort, newest first.
+			// Seen-set events need every task, so follow the pages (1000 per page).
+			const qs = buildTaskListQs(
+				{
+					status: config.statusQuery,
+					deadlineFrom,
+					deadlineTo,
+				},
+				{},
+				{},
+			);
+			rawList = await seventhingsApiRequestAllItems.call(
+				this,
+				{ path: config.path, qs },
+				isManual ? SAMPLE_SIZE : Number.POSITIVE_INFINITY,
+				{ maxPerPage: 1000 },
+			);
+		} else {
+			// Asset/rental-case lists honor `sort[...]` and wrap in `{ items }`.
+			const qs: IDataObject = {};
+			if (config.watermarkField) {
+				qs[`sort[${config.watermarkField}]`] = 'DESC';
+				qs.per_page = SAMPLE_SIZE;
+			}
+			if (config.statusQuery) {
+				qs.status = config.statusQuery;
+			}
+			if (config.resource === 'rentalCase') {
+				qs['sort[created_at]'] = 'DESC';
+				qs.per_page = SAMPLE_SIZE;
+			}
+			const response = await seventhingsApiRequest.call(this, { path: config.path, qs });
+			rawList = Array.isArray(response)
+				? (response as IDataObject[])
+				: (((response as IDataObject)?.items as IDataObject[] | undefined) ?? []);
+		}
 
 		// Normalize (mirrors the right UUID field onto `uuid`, ISO-izes timestamps),
 		// then apply the event's client-side status / deadline filters.
@@ -235,8 +259,6 @@ export class SeventhingsTrigger implements INodeType {
 		if (config.deadlineWindow) {
 			records = filterDeadlineWindow(records, config.deadlineWindow, today, cutoff);
 		}
-
-		const isManual = this.getMode() === 'manual';
 
 		const newItems =
 			config.watermarkField
@@ -270,7 +292,11 @@ function filterBySeenSet(
 	}
 
 	const staticData = this.getWorkflowStaticData('node');
-	const key = `${config.compareContent || config.deadlineWindow ? 'signatures' : 'seen'}_${event}`;
+	// Content signatures cover the v0.21728 fields (tags, notify, may_open, ...).
+	// A new key name makes the first poll after an upgrade reseed silently instead
+	// of re-emitting every record as "updated".
+	const prefix = config.compareContent ? 'contentSignatures_v21728' : config.deadlineWindow ? 'signatures' : 'seen';
+	const key = `${prefix}_${event}`;
 	const seenList = Array.isArray(staticData[key]) ? (staticData[key] as string[]) : undefined;
 	const seen = new Set(seenList);
 	const firstRun = seenList === undefined;

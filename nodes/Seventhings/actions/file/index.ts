@@ -7,7 +7,7 @@
  *
  * Endpoint (relative to the tenant base URL built in transport):
  *   upload  POST  /customer-api/v1/file   (multipart; UUID from response header)
- *   list    GET   /customer-api/v1/files
+ *   list    GET   /customer-api/v1/files          (paged; filter uuid, name, type, size, created_at)
  *   get     GET   /customer-api/v1/file/{uuid}
  *   data    GET   /customer-api/v1/file/{uuid}/data
  *   thumb   GET   /customer-api/v1/file/{uuid}/thumbnail
@@ -21,8 +21,11 @@ import type {
 import { NodeOperationError } from 'n8n-workflow';
 
 import {
+	encodeSdkListOptions,
 	normalizeFile,
+	readFilterRows,
 	seventhingsApiRequest,
+	seventhingsApiRequestAllItems,
 	uploadFile,
 	validateUuid,
 } from '../../transport';
@@ -169,15 +172,17 @@ const handlers: Record<string, FileHandler> = {
 	async getAll(this: IExecuteFunctions, i: number) {
 		const returnAll = this.getNodeParameter('returnAll', i, true) as boolean;
 		const limit = returnAll ? Number.POSITIVE_INFINITY : (this.getNodeParameter('limit', i, 50) as number);
-		const response = (await seventhingsApiRequest.call(this, {
-			path: FILES_PATH,
-		})) as IDataObject;
-		const items = Array.isArray(response)
-			? (response as IDataObject[])
-			: Array.isArray(response.items) ? (response.items as IDataObject[]) : [];
-		return items
-			.slice(0, limit)
-			.map((item) => ({ json: normalizeFile(item), pairedItem: { item: i } }));
+		// Paged since v0.21728 (no longer capped at 20). The API has no file sort.
+		const qs = encodeSdkListOptions({
+			filters: readFilterRows(this.getNodeParameter('filterRows', i, {})),
+		});
+		const items = await seventhingsApiRequestAllItems.call(
+			this,
+			{ path: FILES_PATH, qs },
+			limit,
+			{ maxPerPage: 1000 },
+		);
+		return items.map((item) => ({ json: normalizeFile(item), pairedItem: { item: i } }));
 	},
 
 	async upload(this: IExecuteFunctions, i: number) {

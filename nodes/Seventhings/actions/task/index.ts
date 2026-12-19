@@ -10,7 +10,7 @@
  *   create        POST   /customer-api/v1/task-management/task          (Location → GET)
  *   update        PUT    /customer-api/v1/task-management/task/{uuid}    (fetch-merge-PUT, then GET)
  *   get           GET    /customer-api/v1/task-management/task/{uuid}
- *   getAll        GET    /customer-api/v1/task-management/tasks          (filter/sort/paginate)
+ *   getAll        GET    /customer-api/v1/task-management/task-list      (paged; filter/sort deepObject)
  *   close/reopen  PUT    /customer-api/v1/task-management/task/{uuid}/status  { status }
  *   delete        DELETE /customer-api/v1/task-management/task/{uuid}
  */
@@ -24,15 +24,20 @@ import { NodeOperationError } from 'n8n-workflow';
 
 import {
 	locationHeader,
+	locationUuidHeader,
+	TASK_LIST_PATH,
+	buildTaskListQs,
+	normalizeTags,
 	normalizeTask,
 	seventhingsApiRequest,
+	seventhingsApiRequestAllItems,
+	tagsForUpdate,
 	toApiDate,
 	uuidFromLocation,
 	validateUuid,
 } from '../../transport';
 
 const TASK_PATH = '/customer-api/v1/task-management/task';
-const TASKS_PATH = '/customer-api/v1/task-management/tasks';
 
 /** Read the task UUID from the resourceLocator parameter and validate it. */
 function getTaskUuid(this: IExecuteFunctions, i: number): string {
@@ -61,6 +66,17 @@ interface TaskBody extends IDataObject {
 	assignees: string[];
 	references: Array<{ type: string; uuid: string }>;
 	attachments: string[];
+	/** Create: omitted when empty. Update: omitted keeps stored tags, `[]` clears them, never null. */
+	tags?: string[];
+}
+
+/** Run a tag helper and surface its validation message as a node error. */
+function asNodeError<T>(ctx: IExecuteFunctions, i: number, fn: () => T): T {
+	try {
+		return fn();
+	} catch (error) {
+		throw new NodeOperationError(ctx.getNode(), error as Error, { itemIndex: i });
+	}
 }
 
 /** Build a single reminder array from a unit + value, or `[]` when unset. */
@@ -128,6 +144,8 @@ function buildCreateBody(this: IExecuteFunctions, i: number): TaskBody {
 	if (typeof additional.notify === 'boolean') {
 		body.notify = additional.notify;
 	}
+	const tags = asNodeError(this, i, () => normalizeTags(additional.tags));
+	if (tags.length > 0) body.tags = tags;
 
 	return body;
 }
@@ -193,7 +211,12 @@ function sanitizeExistingTask(existing: IDataObject): TaskBody {
 }
 
 /** Overlay the Update collection's set fields onto a sanitized base body. */
-function applyTaskUpdates(base: TaskBody, additional: IDataObject): TaskBody {
+function applyTaskUpdates(
+	this: IExecuteFunctions,
+	i: number,
+	base: TaskBody,
+	additional: IDataObject,
+): TaskBody {
 	const body: TaskBody = { ...base };
 
 	if (additional.title !== undefined && additional.title !== '') {
@@ -226,6 +249,10 @@ function applyTaskUpdates(base: TaskBody, additional: IDataObject): TaskBody {
 	if (typeof additional.notify === 'boolean') {
 		body.notify = additional.notify;
 	}
+	// Omitting `tags` keeps the stored tags (the sanitized base never carries
+	// them); `[]` clears them. `null` is never sent.
+	const tags = asNodeError(this, i, () => tagsForUpdate(additional.tags, additional.clearTags));
+	if (tags !== undefined) body.tags = tags;
 
 	return body;
 }
@@ -261,6 +288,7 @@ async function createTask(
 
 	const responseBody = (response.body ?? {}) as IDataObject;
 	const uuid =
+		locationUuidHeader(response.headers) ??
 		uuidFromLocation(locationHeader(response.headers)) ??
 		(responseBody.uuid as string | undefined);
 
@@ -273,26 +301,6 @@ async function createTask(
 	}
 
 	return fetchTask.call(this, uuid);
-}
-
-/** Build the Get Many query string from the Filters collection. */
-function buildFiltersQs(filters: IDataObject): IDataObject {
-	const qs: IDataObject = {};
-	const map: Record<string, string> = {
-		status: 'status',
-		assignee: 'assignee',
-		author: 'author',
-		deadlineFrom: 'deadline_from',
-		deadlineTo: 'deadline_to',
-		referenceType: 'reference_type',
-	};
-	for (const [key, param] of Object.entries(map)) {
-		const value = filters[key];
-		if (value !== undefined && value !== null && value !== '') {
-			qs[param] = value as IDataObject[string];
-		}
-	}
-	return qs;
 }
 
 type TaskHandler = (
@@ -324,7 +332,7 @@ const handlers: Record<string, TaskHandler> = {
 		// references in {type,uuid} form), so fetch the existing task, sanitize it
 		// into a writable body, then overlay the user's changes.
 		const existing = await fetchTask.call(this, uuid);
-		const body = applyTaskUpdates(sanitizeExistingTask(existing), additional);
+		const body = applyTaskUpdates.call(this, i, sanitizeExistingTask(existing), additional);
 
 		await seventhingsApiRequest.call(this, {
 			method: 'PUT',
@@ -345,26 +353,26 @@ const handlers: Record<string, TaskHandler> = {
 
 	async getAll(this: IExecuteFunctions, i: number) {
 		const returnAll = this.getNodeParameter('returnAll', i, false) as boolean;
+		const limit = returnAll
+			? Number.POSITIVE_INFINITY
+			: (this.getNodeParameter('limit', i, 50) as number);
 		const filters = this.getNodeParameter('filters', i, {}) as IDataObject;
+		const qs = asNodeError(this, i, () =>
+			buildTaskListQs(
+				filters,
+				this.getNodeParameter('filterRows', i, {}),
+				this.getNodeParameter('sortRows', i, {}),
+			),
+		);
 
-		// The tasks endpoint returns a bare array and ignores `per_page`/`page`
-		// (unlike the assets endpoint), so we fetch the full list and slice
-		// client-side — mirroring the Zapier task searches/triggers.
-		const response = (await seventhingsApiRequest.call(this, {
-			path: TASKS_PATH,
-			qs: {
-				'sort[updated_at]': 'DESC',
-				...buildFiltersQs(filters),
-			},
-		})) as IDataObject[];
-
-		const tasks = Array.isArray(response) ? response : [];
-		const normalized = tasks.map((task) => normalizeTask(task));
-		const limited = returnAll
-			? normalized
-			: normalized.slice(0, this.getNodeParameter('limit', i, 50) as number);
-
-		return limited.map((json) => ({ json, pairedItem: { item: i } }));
+		// Paged task list (`/tasks` is deprecated since v0.21728).
+		const tasks = await seventhingsApiRequestAllItems.call(
+			this,
+			{ path: TASK_LIST_PATH, qs },
+			limit,
+			{ maxPerPage: 1000 },
+		);
+		return tasks.map((task) => ({ json: normalizeTask(task), pairedItem: { item: i } }));
 	},
 
 	async close(this: IExecuteFunctions, i: number) {

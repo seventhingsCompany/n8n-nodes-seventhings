@@ -29,7 +29,7 @@ test('session auth sends a correctly encoded password grant and returns the cach
   assert.equal(credential.properties.find((p) => p.name === 'password').typeOptions.password, true);
   const authenticated = await credential.authenticate({ ...auth, sessionToken: 'token' }, { url: '/test', headers: { Accept: 'application/json' } });
   assert.deepEqual(authenticated.headers, { Accept: 'application/json', Authorization: 'Bearer token' });
-  assert.equal(credential.test.request.url, '/customer-api/v1/users');
+  assert.equal(credential.test.request.url, '/customer-api/v1/user-list');
 });
 
 for (const invalid of [{ subdomain: '' }, { subdomain: 'https://test.com' }, { subdomain: 'test/other' }, { username: 'bad' }, { username: '' }]) {

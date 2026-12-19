@@ -165,7 +165,9 @@ export class SeventhingsApi implements ICredentialType {
 	test: ICredentialTestRequest = {
 		request: {
 			baseURL: '=https://{{$credentials.subdomain}}.seventhings.com',
-			url: '/customer-api/v1/users',
+			// Paged user list; the unpaged `/users` is deprecated since v0.21728.
+			url: '/customer-api/v1/user-list',
+			qs: { per_page: 1 },
 			method: 'GET',
 		},
 	};

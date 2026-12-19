@@ -3,6 +3,7 @@ import { NodeOperationError } from 'n8n-workflow';
 
 import {
 	buildFilterObject,
+	encodeSdkListOptions,
 	normalizePerson,
 	readFilterRows,
 	seventhingsApiRequest,
@@ -131,7 +132,14 @@ const handlers: Record<string, PersonHandler> = {
 		const returnAll = this.getNodeParameter('returnAll', i, false) as boolean;
 		const limit = returnAll ? Number.POSITIVE_INFINITY : (this.getNodeParameter('limit', i, 50) as number);
 		const options = this.getNodeParameter('options', i, {}) as IDataObject;
-		const qs: IDataObject = {};
+		// `quick_search` (name and e-mail) overrides any filter on the server, so
+		// filters are not sent alongside it. An unknown filter field answers HTTP 500.
+		const quickSearch = String(options.quickSearch ?? '').trim();
+		const qs: IDataObject = quickSearch
+			? { quick_search: quickSearch }
+			: encodeSdkListOptions({
+					filters: readFilterRows(this.getNodeParameter('listFilterRows', i, {})),
+				});
 		if (options.sortBy) {
 			qs[`sort[${options.sortBy}]`] = String(options.order ?? 'asc').toUpperCase();
 		}

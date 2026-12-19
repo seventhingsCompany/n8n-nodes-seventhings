@@ -25,6 +25,7 @@ export const FIELD_TYPE_OPTIONS = [
 	{ name: 'Linked User', value: 'LINKED_USER' },
 	{ name: 'Long Text', value: 'LONG_TEXT' },
 	{ name: 'Money', value: 'MONEY' },
+	{ name: 'Multi Select', value: 'MULTI_SELECT' },
 	{ name: 'Number', value: 'NUMBER' },
 	{ name: 'Reminder', value: 'REMINDER' },
 	{ name: 'Text', value: 'TEXT' },
@@ -43,6 +44,8 @@ export interface FieldDefinition {
 	comment?: string | null;
 	default_value?: unknown;
 	possible_values?: unknown[] | null;
+	/** Read-only: true for system-managed fields (API v0.21728). */
+	is_meta_field?: boolean;
 }
 
 export interface BuildFieldDefinitionInput {
@@ -125,6 +128,8 @@ function mapperType(typeName: string | undefined): ResourceMapperField['type'] {
 		case 'DATE':
 		case 'DATETIME':
 			return 'dateTime';
+		case 'MULTI_SELECT':
+			return 'array';
 		default:
 			return 'string';
 	}

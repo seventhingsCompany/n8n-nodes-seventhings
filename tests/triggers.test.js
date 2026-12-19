@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const { SeventhingsTrigger } = require('../dist/nodes/SeventhingsTrigger/SeventhingsTrigger.node');
 const { context, UUID, OTHER_UUID } = require('./context');
 
-const taskPath = '/customer-api/v1/task-management/tasks';
+const taskPath = '/customer-api/v1/task-management/task-list';
 const assetPath = '/customer-api/v1/objects';
 const rentalPath = '/customer-api/v1/rental-management/rental-cases';
 const events = {
@@ -14,7 +14,7 @@ const events = {
 };
 async function poll(event, items, state = {}, options = {}) {
   const path = events[event];
-  const h = context({ event, daysAhead: 3 }, [{ path, response: path === taskPath ? items : { items }, check: options.check }], { state, ...options });
+  const h = context({ event, daysAhead: 3 }, [{ path, response: { items }, check: options.check }], { state, ...options });
   const result = await SeventhingsTrigger.prototype.poll.call(h.ctx);
   h.done();
   return result;
@@ -107,8 +107,10 @@ for (const event of ['taskDueSoon', 'taskOverdue']) {
       { uuid: 'invalid', status: 'open', deadline: 'invalid' },
     ];
     const result = await poll(event, items, {}, { mode: 'manual', check: (request) => {
-      assert.equal(request.qs.status, 'open');
-      assert.equal(request.qs.deadline_to, day(event === 'taskDueSoon' ? 3 : 0));
+      assert.equal(request.qs['filter[status][eq]'], 'open');
+      assert.equal(request.qs['filter[deadline][lte]'], day(event === 'taskDueSoon' ? 3 : 0));
+      assert.equal(request.qs['filter[deadline][gte]'], event === 'taskDueSoon' ? day(0) : undefined);
+      assert.equal(request.qs['sort[created_at]'], 'desc');
     } });
     assert.deepEqual(result[0].map((item) => item.json.uuid).sort(), (event === 'taskDueSoon' ? [UUID, 'edge'] : [UUID, 'past']).sort());
   });

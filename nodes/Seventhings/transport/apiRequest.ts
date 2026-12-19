@@ -127,25 +127,43 @@ export async function seventhingsApiRequest(
 	}
 }
 
-/** Collect a paginated `{ items, total? }` endpoint, respecting the requested limit. */
+export interface PageCollectionOptions {
+	/** Largest `per_page` the endpoint accepts (default 100). */
+	maxPerPage?: number;
+}
+
+/**
+ * Collect a paginated `{ items, total? | has_more? }` endpoint, respecting the
+ * requested limit. Stops on `has_more: false` (paged history has no total), on
+ * the reported total, on a short page, or on an empty page.
+ */
 export async function seventhingsApiRequestAllItems(
 	this: SeventhingsRequestContext,
 	options: SeventhingsApiRequestOptions,
 	limit = Number.POSITIVE_INFINITY,
+	pageOptions: PageCollectionOptions = {},
 ): Promise<IDataObject[]> {
 	const collected: IDataObject[] = [];
-	const perPage = Math.min(limit, 100);
+	const perPage = Math.min(limit, pageOptions.maxPerPage ?? 100);
 	if (perPage <= 0) return collected;
 	for (let page = 1; ; page += 1) {
-		const response = (await seventhingsApiRequest.call(this, {
+		const raw = await seventhingsApiRequest.call(this, {
 			...options,
 			qs: { ...options.qs, page, per_page: perPage },
-		})) as IDataObject;
+		});
+		// A bare array is an unpaged answer from an older server: take it as the only page.
+		if (Array.isArray(raw)) {
+			collected.push(...(raw as IDataObject[]));
+			break;
+		}
+		const response = (raw ?? {}) as IDataObject;
 		const items = Array.isArray(response.items) ? (response.items as IDataObject[]) : [];
 		collected.push(...items);
 		if (
 			collected.length >= limit ||
-			items.length < perPage ||
+			items.length === 0 ||
+			(items.length < perPage && response.has_more !== true) ||
+			response.has_more === false ||
 			(typeof response.total === 'number' && collected.length >= response.total)
 		) break;
 	}

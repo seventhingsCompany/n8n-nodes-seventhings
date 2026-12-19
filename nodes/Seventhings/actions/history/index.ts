@@ -3,8 +3,23 @@ import { NodeOperationError } from 'n8n-workflow';
 
 import { seventhingsApiRequestAllItems, validateUuid } from '../../transport';
 
+interface HistoryResourceConfig {
+	path: string;
+	suffix?: string;
+	maxPerPage?: number;
+	parameter: string;
+	label: string;
+}
+
 const historyResources = {
-	asset: { path: 'object', parameter: 'assetId', label: 'Asset UUID' },
+	// Object history moved to the paged endpoint (`/history` is deprecated since v0.21728).
+	asset: {
+		path: 'object',
+		suffix: 'paged-history',
+		maxPerPage: 200,
+		parameter: 'assetId',
+		label: 'Asset UUID',
+	},
 	location: { path: 'location', parameter: 'locationId', label: 'Location UUID' },
 	person: { path: 'person', parameter: 'personId', label: 'Person UUID' },
 	rentalCase: {
@@ -14,7 +29,7 @@ const historyResources = {
 	},
 	room: { path: 'room', parameter: 'roomId', label: 'Room UUID' },
 	task: { path: 'task-management/task', parameter: 'taskId', label: 'Task UUID' },
-};
+} satisfies Record<string, HistoryResourceConfig>;
 
 type HistoryResource = keyof typeof historyResources;
 
@@ -28,7 +43,8 @@ export async function executeHistoryOperation(
 	resource: HistoryResource,
 	i: number,
 ): Promise<INodeExecutionData[]> {
-	const { path, parameter, label } = historyResources[resource];
+	const config: HistoryResourceConfig = historyResources[resource];
+	const { path, suffix = 'history', maxPerPage, parameter, label } = config;
 	let uuid: string;
 	try {
 		uuid = validateUuid(this.getNodeParameter(parameter, i, undefined, { extractValue: true }), label);
@@ -40,9 +56,9 @@ export async function executeHistoryOperation(
 	if (!returnAll && (!Number.isInteger(limit) || limit < 1)) {
 		throw new NodeOperationError(this.getNode(), 'Limit must be a positive integer.', { itemIndex: i });
 	}
-	// The shared collector uses at most 100 entries per page (history permits 200).
+	// The shared collector follows `has_more` (paged object history has no total).
 	const items = await seventhingsApiRequestAllItems.call(this, {
-		path: `/customer-api/v1/${path}/${uuid}/history`,
-	}, limit);
+		path: `/customer-api/v1/${path}/${uuid}/${suffix}`,
+	}, limit, { maxPerPage });
 	return items.map((json) => ({ json, pairedItem: { item: i } }));
 }

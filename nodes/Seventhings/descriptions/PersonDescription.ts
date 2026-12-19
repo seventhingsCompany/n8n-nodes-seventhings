@@ -1,5 +1,7 @@
 import type { INodeProperties } from 'n8n-workflow';
 
+import { filterRowsProperty } from './listOptions';
+
 import {
 	FILTER_OPERATOR_OPTIONS,
 	LOWERCASE_SORT_DIRECTION_OPTIONS,
@@ -101,6 +103,14 @@ function personFieldsMapper(operations: string[]): INodeProperties {
 
 const personSortFields: INodeProperties[] = [
 	{
+		displayName: 'Quick Search',
+		name: 'quickSearch',
+		type: 'string',
+		default: '',
+		description:
+			'Search persons by name and e-mail. When set, the server ignores the Filter Rows.',
+	},
+	{
 		displayName: 'Sort By',
 		name: 'sortBy',
 		type: 'string',
@@ -199,4 +209,8 @@ export const personFields: INodeProperties[] = [
 		options: personSortFields,
 	},
 	createUserFilter,
+	{
+		...filterRowsProperty('person', 'any person field key, for example email or department. An unknown field makes the API answer with an error.'),
+		name: 'listFilterRows',
+	},
 ];

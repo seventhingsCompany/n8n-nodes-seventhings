@@ -8,6 +8,8 @@
 
 import type { INodeProperties } from 'n8n-workflow';
 
+import { filterRowsProperty } from './listOptions';
+
 const UUID_REGEX =
 	'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
 
@@ -140,4 +142,5 @@ export const fileFields: INodeProperties[] = [
 			show: { resource: ['file'], operation: ['downloadData', 'downloadThumbnail'] },
 		},
 	},
+	filterRowsProperty('file', 'uuid, name, type, size, created_at'),
 ];
