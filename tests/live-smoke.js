@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 
 const env = process.env;
 const credentials = {
-  subdomain: env.SEVENTHINGS_SUBDOMAIN || env.authData_subdomain,
+  subdomain: env.SEVENTHINGS_SUBDOMAIN || (env.SEVENTHINGS_BASE_URL ? 'conformance' : env.authData_subdomain),
   username: env.SEVENTHINGS_USERNAME || env.EMAIL || env.authData_username,
   password: env.SEVENTHINGS_PASSWORD || env.PASSWORD || env.authData_password,
   clientId: env.SEVENTHINGS_CLIENT_ID || env.CLIENT_ID || env.authData_client_id,
@@ -21,6 +21,13 @@ const only = process.argv.find((arg) => arg.startsWith('--only='))?.slice('--onl
 async function request(options, authenticated = false) {
   if (authenticated) options = await new SeventhingsApi().authenticate({ ...credentials, sessionToken: token }, options);
   const url = new URL(options.url, options.baseURL);
+  // Test-harness only: SEVENTHINGS_BASE_URL (e.g. the .dev conformance instance) replaces the
+  // origin; the nodes themselves always target https://{subdomain}.seventhings.com.
+  if (env.SEVENTHINGS_BASE_URL) {
+    const target = new URL(env.SEVENTHINGS_BASE_URL.includes('://') ? env.SEVENTHINGS_BASE_URL : `https://${env.SEVENTHINGS_BASE_URL}`);
+    url.protocol = target.protocol;
+    url.host = target.host;
+  }
   for (const [key, value] of Object.entries(options.qs || {})) {
     for (const entry of Array.isArray(value) ? value : [value]) url.searchParams.append(key, String(entry));
   }
@@ -115,14 +122,14 @@ async function main() {
   const resources = node.description.properties.find((p) => p.name === 'resource').options;
   const idParameters = { asset: 'assetId', catalogItem: 'catalogItemId', task: 'taskId', rentalCase: 'rentalCaseId', location: 'locationId', room: 'roomId', person: 'personId', user: 'userId', file: 'fileId', fieldDefinition: 'fieldDefinitionId', circularityHubItem: 'id', circularityHubOrder: 'id' };
   for (const { value: resource } of resources) {
-    if (resource === 'report') continue;
+    if (resource === 'report' || resource === 'assetComment') continue;
     const items = await step(`${resource}.getAll`, () => execute({ resource, operation: 'getAll', returnAll: false, limit: 2, template: 'asset' }));
     if (resource === 'asset') assets = items || [];
     if (resource === 'location') hasNumericLocations = items?.some((item) => typeof item.id === 'number') || false;
     if (items?.length) {
       const first = items[0];
       const id = resource.startsWith('circularityHub') ? first.id : first.uuid || first.asset_uuid;
-      if (id) await step(`${resource}.get`, () => execute({ resource, operation: 'get', [idParameters[resource]]: id, template: 'asset' }));
+      if (id && resource !== 'category') await step(`${resource}.get`, () => execute({ resource, operation: 'get', [idParameters[resource]]: id, template: 'asset' }));
       if (id && ['asset', 'room', 'location', 'person', 'task', 'rentalCase'].includes(resource)) {
         await step(`${resource}.getHistory`, async () => {
           const history = await execute({ resource, operation: 'getHistory', [idParameters[resource]]: id, returnAll: false, limit: 2 });
@@ -134,6 +141,18 @@ async function main() {
       skip(`${resource}.getHistory`, 'No existing record available');
     }
   }
+
+  if (assets.length) {
+    const assetId = assets[0].uuid || assets[0].asset_uuid;
+    await step('assetComment.getAll', () => execute({ resource: 'assetComment', operation: 'getAll', assetId, returnAll: false, limit: 2 }));
+    await step('asset.getHistory.paged', () => execute({ resource: 'asset', operation: 'getHistory', assetId, returnAll: false, limit: 2 }));
+  } else {
+    skip('assetComment.getAll', 'No existing assets available');
+  }
+  await step('task.getAll.filtered', () => execute({ resource: 'task', operation: 'getAll', returnAll: false, limit: 2, filters: { status: 'open' }, sortRows: { sort: [{ field: 'deadline', direction: 'DESC' }] } }));
+  await step('user.getAll.filtered', () => execute({ resource: 'user', operation: 'getAll', returnAll: false, limit: 2, options: { sortBy: 'lastname', order: 'asc' }, filterRows: { filters: [{ field: 'email', operator: 'like', values: '@' }] } }));
+  await step('person.getAll.quickSearch', () => execute({ resource: 'person', operation: 'getAll', returnAll: false, limit: 2, options: { quickSearch: 'a' } }));
+  await step('file.getAll.filtered', () => execute({ resource: 'file', operation: 'getAll', returnAll: false, limit: 2, filterRows: { filters: [{ field: 'name', operator: 'like', values: 'a' }] } }));
 
   const barcodeOf = (asset) => asset.barcode || asset.scancode || asset.fields?.barcode || asset.fields?.scancode;
   const barcodeAsset = assets.find((asset) => barcodeOf(asset));
